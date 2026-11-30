@@ -1,7 +1,17 @@
-import { getAuthContext } from '../config/auth';
+import { getAccessToken, getAuthContext, getOrgType } from '../config/auth';
+import { fetchNewDistributorOptions } from '../services/distributorMetaService';
 
 /** The filter key every distributor-scoped request is keyed on. */
 export const DISTRIBUTOR_FILTER_KEY = 'distributor_code';
+
+/**
+ * Sent as the scope of a SUPERVISOR / MANAGER who has no distributors. It
+ * matches no row, so the report comes back empty instead of unscoped.
+ */
+export const NO_DISTRIBUTOR = '__no_distributor__';
+
+/** Session org types a report can scope to the distributors below them. */
+const HIERARCHY_ORG_TYPES = ['supervisor', 'manager'];
 
 /** The parts of a report config that decide whether its data is scoped to one distributor. */
 export interface DistributorScopeConfig {
@@ -9,14 +19,52 @@ export interface DistributorScopeConfig {
   isDistributorView?: boolean;
   /** Opts the report out of distributor scoping entirely. */
   disableValidation?: boolean;
+  /** Scopes a SUPERVISOR / MANAGER session to the distributors below it. */
+  scopeToUserDistributors?: boolean;
 }
 
 /**
- * The distributor code a distributor-view report defaults to when the user has
- * picked no distributor of their own — the logged-in user's own login id, which
- * the datastream matches against `distributor_code`.
+ * True when the report opts in with `scopeToUserDistributors` and the session
+ * is a SUPERVISOR or MANAGER: its requests are then scoped to the session's own
+ * distributor list.
+ */
+export function isUserDistributorScoped(config: DistributorScopeConfig): boolean {
+  return (
+    config.scopeToUserDistributors === true &&
+    HIERARCHY_ORG_TYPES.includes(getOrgType().toLowerCase())
+  );
+}
+
+let userCodes: { token: string; codes: Promise<string[]> } | null = null;
+
+/**
+ * The distributor codes the host `/distributors` endpoint returns for this
+ * session, fetched once per access token. A failed fetch is not kept and is
+ * rethrown, so the request that needed it fails instead of running unscoped.
+ */
+function userDistributorCodes(): Promise<string[]> {
+  const token = getAccessToken();
+  if (!userCodes || userCodes.token !== token) {
+    const codes = fetchNewDistributorOptions(undefined, true).then(opts => opts.map(o => o.value));
+    userCodes = { token, codes };
+    codes.catch(() => {
+      if (userCodes?.codes === codes) userCodes = null;
+    });
+  }
+  return userCodes.codes;
+}
+
+/**
+ * The distributor codes a report defaults to when the user has picked no
+ * distributor of their own:
  *
- * Returns '' when the report is not distributor-scoped, when it opts out via
+ * - a SUPERVISOR / MANAGER session on a `scopeToUserDistributors` report: the
+ *   distributors below that user, or {@link NO_DISTRIBUTOR} when there are none,
+ *   whatever `disableValidation` says;
+ * - a distributor-view report: the logged-in user's own login id, which the
+ *   datastream matches against `distributor_code`.
+ *
+ * Returns [] when the report is not distributor-scoped, when it opts out via
  * `disableValidation`, or when the session carries no login id. Callers treat
  * that as "no default scope" and send nothing, rather than sending a blank
  * value that would match no rows.
@@ -26,7 +74,11 @@ export interface DistributorScopeConfig {
  * session could download rows scoped to itself while the preview showed none
  * and the filter dropdowns offered every distributor's values.
  */
-export function defaultDistributorScope(config: DistributorScopeConfig): string[] {
+export async function defaultDistributorScope(config: DistributorScopeConfig): Promise<string[]> {
+  if (isUserDistributorScoped(config)) {
+    const codes = await userDistributorCodes();
+    return codes.length > 0 ? codes : [NO_DISTRIBUTOR];
+  }
   if (!config.isDistributorView) return [];
   if (config.disableValidation === true) return [];
   const { loginId } = getAuthContext();
@@ -41,14 +93,14 @@ export function defaultDistributorScope(config: DistributorScopeConfig): string[
  * Mutates and returns `filters` so callers can use it inline while building a
  * payload.
  */
-export function withDefaultDistributorScope(
+export async function withDefaultDistributorScope(
   filters: Record<string, string[]>,
   config: DistributorScopeConfig,
-): Record<string, string[]> {
+): Promise<Record<string, string[]>> {
   const existing = filters[DISTRIBUTOR_FILTER_KEY];
   if (existing && existing.length > 0 && existing[0] !== '') return filters;
 
-  const scope = defaultDistributorScope(config);
+  const scope = await defaultDistributorScope(config);
   if (scope.length > 0) filters[DISTRIBUTOR_FILTER_KEY] = scope;
   return filters;
 }

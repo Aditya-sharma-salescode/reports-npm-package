@@ -103,9 +103,15 @@ function toDistributorOption(item: DistributorListItem): { label: string; value:
  * Fetches all distributors for the new single-select distributor filter, paging
  * until the API returns a short page. `contains` is passed through for
  * server-side search when the dropdown's search box is used.
+ *
+ * `hierarchy` sends `scope=hierarchy`: a SUPERVISOR / MANAGER (ASO / ASM / RSM)
+ * then gets the distributors whose logins sit below them in the sales hierarchy
+ * instead of their salesreps' distributors. Other sessions get the same list
+ * either way.
  */
 export async function fetchNewDistributorOptions(
-  contains?: string
+  contains?: string,
+  hierarchy = false
 ): Promise<{ label: string; value: string }[]> {
   const options: { label: string; value: string }[] = [];
   const seen = new Set<string>();
@@ -119,6 +125,7 @@ export async function fetchNewDistributorOptions(
       basic: 'true',
     });
     if (query) params.set('search', query);
+    if (hierarchy) params.set('scope', 'hierarchy');
 
     const response = await saleshubGet(`/distributors?${params.toString()}`);
     const data = response.data;

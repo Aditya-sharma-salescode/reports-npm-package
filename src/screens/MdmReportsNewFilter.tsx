@@ -855,7 +855,8 @@ export function MdmReportsNewFilter({ reportConfig, onBack, reportCards, onSelec
       // endpoint, not from this report's filter values, so it skips the
       // interdependency payload entirely.
       if (isNewDistFilter(key, reportConfig)) {
-        const opts = await fetchNewDistributorOptions(q);
+        // A scopeToUserDistributors report lists the same distributors its default scope uses.
+        const opts = await fetchNewDistributorOptions(q, reportConfig.scopeToUserDistributors === true);
         loadedQueryRef.current[key] = q?.trim() || '';
         setOptionsMap(prev => ({ ...prev, [key]: opts }));
         return;
@@ -872,10 +873,11 @@ export function MdmReportsNewFilter({ reportConfig, onBack, reportCards, onSelec
       // A distributor-view report defaults to the session's own distributor when
       // the user has picked none, matching the download path — otherwise these
       // dropdowns offer values drawn from every distributor while the report
-      // that eventually runs is scoped to one.
+      // that eventually runs is scoped to one. A SUPERVISOR / MANAGER on a
+      // scopeToUserDistributors report defaults to the distributors below them.
       const scopedCodes = distributorCodes.length > 0
         ? distributorCodes
-        : defaultDistributorScope(reportConfig);
+        : await defaultDistributorScope(reportConfig);
 
       const additionalFilters: Record<string, string[]> | undefined = scopedCodes.length > 0
         ? { distributor_code: scopedCodes }
