@@ -183,8 +183,10 @@ export function MdmReportsPreview({
         // A distributor-view report defaults to the session's own distributor when
         // the user has picked none, matching the download path — without it this
         // preview rendered no rows for a report the same session could download.
+        // A SUPERVISOR / MANAGER on a scopeToUserDistributors report defaults to
+        // the distributors below them.
         if (!hasDrillDownPaths) {
-          withDefaultDistributorScope(apiFilters, reportConfig);
+          await withDefaultDistributorScope(apiFilters, reportConfig);
         }
         const hasDistributorCodes = apiFilters.distributor_code?.length > 0;
 
