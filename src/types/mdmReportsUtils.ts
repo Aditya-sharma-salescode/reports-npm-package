@@ -100,6 +100,18 @@ export interface newReportConfig {
   sendMetadata?: boolean;
   metadataFields?: string[];
   disableValidation?: boolean;
+  /**
+   * Scopes the report to the signed-in user's own distributors when the session
+   * is a SUPERVISOR or MANAGER (ASO / ASM / RSM). The list is the host
+   * `/distributors` response, which the backend narrows to the distributors
+   * below that user in the sales hierarchy. With no distributor picked, every
+   * preview, filter-values and download request carries that list as
+   * `distributor_code`, and a user with no distributors gets no rows rather than
+   * every distributor's. Takes precedence over `disableValidation` for those
+   * sessions; other sessions are unaffected. Set it only on reports whose data
+   * has a `distributor_code` filter field: the datastream rejects unknown keys.
+   */
+  scopeToUserDistributors?: boolean;
   fullAllow?: boolean;
   /**
    * When true, `multiSheet: true` is sent in the download payload, asking the

@@ -9,7 +9,7 @@ import {
 } from './reportsDataService';
 import { hostGet, hostPost, fetchAndDownloadReport } from './networkService';
 import { getAuthContext, getTenantId } from '../config/auth';
-import { defaultDistributorScope } from '../utils/distributorScope';
+import { defaultDistributorScope, isUserDistributorScoped } from '../utils/distributorScope';
 import { applyCustomPayloadToMap, buildDownloadFilename } from '../types/mdmReportsUtils';
 import type { DownloadParams, DrillDownPathItem } from './types';
 
@@ -131,7 +131,7 @@ async function collectDistributorCodes(params: DownloadParams): Promise<string[]
   if (!primaryFilter) {
     const directCodes = filters['distributor_code'] ?? [];
     if (directCodes.length > 0) return directCodes;
-    return defaultDistributorScope(selectedReport);
+    return await defaultDistributorScope(selectedReport);
   }
 
   if (primaryFilter === 'distributor') {
@@ -248,7 +248,12 @@ export async function downloadReport(params: DownloadParams): Promise<void> {
   const snapshotStartDate = includeDateRange ? convertDayjsStartDateToUtcIsoString(fromDate) : undefined;
   const snapshotEndDate = includeDateRange ? convertDayjsEndDateToUtcIsoString(toDate) : undefined;
 
-  const distributorCodes = await collectDistributorCodes(params);
+  let distributorCodes = await collectDistributorCodes(params);
+  // A session scoped to its own distributors never downloads unscoped, whichever primary filter
+  // left the codes empty.
+  if (distributorCodes.length === 0 && isUserDistributorScoped(params.selectedReport)) {
+    distributorCodes = await defaultDistributorScope(params.selectedReport);
+  }
   const filtersMap = buildFiltersMap(params, distributorCodes);
 
   // Config-driven download filename. Only produced when the report defines a
@@ -269,12 +274,15 @@ export async function downloadReport(params: DownloadParams): Promise<void> {
       format
     ) ?? undefined;
 
-  // When isDistributorView + disableValidation, suppress filtersMap unless custom filters have values
+  // When isDistributorView + disableValidation, suppress filtersMap unless custom filters have values.
+  // Never for a session scoped to its own distributors: that would drop the scope and download
+  // every distributor's rows.
   const hasCustomFilterValues = params.customFilters.some(
     alias => (params.filters[alias]?.length ?? 0) > 0
   );
   const hasCustomPayload = (selectedReport.sendCustomPayload?.length ?? 0) > 0;
   const suppressFilters =
+    !isUserDistributorScoped(selectedReport) &&
     selectedReport.isDistributorView === true &&
     selectedReport.disableValidation === true &&
     !hasCustomFilterValues &&
