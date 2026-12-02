@@ -12,7 +12,7 @@ import { fetchFilterValues, fetchLocationUsers, fetchChildrenUsers } from '../se
 import { defaultDistributorScope } from '../utils/distributorScope';
 import { fetchDistributorMeta, filterDistributorsBySelections, fetchNewDistributorOptions } from '../services/distributorMetaService';
 import { downloadReport, buildLocationFilters, buildUserFilters } from '../services/mdmReportsDownloadService';
-import { getMaxDateFromCustomRange, type newReportConfig } from '../types/mdmReportsUtils';
+import type { newReportConfig } from '../types/mdmReportsUtils';
 import type { FilterOption, DrillDownPathItem, DistributorFeature } from '../services/types';
 import { MdmReportsPreview } from './MdmReportsPreview';
 import './MdmReportsFilter.css';
@@ -32,70 +32,6 @@ function isNoPreviewReport(config: newReportConfig) {
 }
 
 type DistributorSource = 'geographical' | 'sales';
-
-// The last date range a user picked, shared by all reports in this browser, so a
-// report opens on the range used last instead of a single day.
-const LAST_DATE_RANGE_KEY = 'rui:lastDateRange';
-
-function readLastDateRange(): { from: Dayjs; to: Dayjs } | null {
-  try {
-    const raw = window.localStorage.getItem(LAST_DATE_RANGE_KEY);
-    if (!raw) return null;
-    const v = JSON.parse(raw) as { from?: string; to?: string };
-    const from = dayjs(v.from);
-    const to = dayjs(v.to);
-    if (!from.isValid() || !to.isValid() || to.isBefore(from, 'day')) return null;
-    return { from: from.startOf('day'), to: to.endOf('day') };
-  } catch {
-    return null;
-  }
-}
-
-function saveLastDateRange(from: Dayjs, to: Dayjs) {
-  try {
-    window.localStorage.setItem(
-      LAST_DATE_RANGE_KEY,
-      JSON.stringify({ from: from.format('YYYY-MM-DD'), to: to.format('YYYY-MM-DD') })
-    );
-  } catch {
-    // storage blocked: the report still opens on the default range
-  }
-}
-
-/**
- * Starting range of a date-range report: the last range picked (when it still fits
- * the report's dateOffsetDays and dateRangeAllowed), else the last 7 selectable
- * days, else the latest selectable day alone (a report capped to one day).
- */
-function defaultDateRange(report: newReportConfig, useSaved: boolean): { from: Dayjs; to: Dayjs } {
-  const latest = dayjs().subtract(Math.max(0, Math.floor(report.dateOffsetDays ?? 0)), 'day');
-  const end = latest.endOf('day');
-  const spanCap = report.dateRangeAllowed?.trim() || '';
-  const fits = (from: Dayjs, to: Dayjs) => {
-    if (to.isAfter(end, 'day')) return false;
-    const cap = spanCap ? getMaxDateFromCustomRange(spanCap, from.toDate()) : null;
-    return !cap || !to.isAfter(dayjs(cap), 'day');
-  };
-  const saved = useSaved ? readLastDateRange() : null;
-  if (saved && fits(saved.from, saved.to)) return saved;
-  const week = { from: latest.subtract(6, 'day').startOf('day'), to: end };
-  if (fits(week.from, week.to)) return week;
-  return { from: latest.startOf('day'), to: end };
-}
-
-/** A message for a failed download that says what went wrong, not "status code 403". */
-function downloadErrorMessage(err: unknown): string {
-  const e = err as { response?: { status?: number; data?: unknown }; message?: string } | null;
-  const status = e?.response?.status;
-  if (status === 403) return "You don't have access to this report.";
-  if (status === 401) return 'Your session has expired. Please sign in again.';
-  const data = e?.response?.data as { message?: unknown; error?: unknown } | string | undefined;
-  const serverMsg =
-    typeof data === 'string' ? data : typeof data?.message === 'string' ? data.message : typeof data?.error === 'string' ? data.error : '';
-  if (serverMsg && serverMsg.length <= 300) return `Download failed: ${serverMsg}`;
-  if (err instanceof Error && err.message) return `Download failed: ${err.message}`;
-  return 'Download failed. Please try again.';
-}
 
 const resolveDefaultDistributorSource = (report: newReportConfig): DistributorSource => {
   if (report.geographicalHierarchyFilter?.enabled) return 'geographical';
@@ -138,18 +74,15 @@ export function MdmReportsNewFilter({ reportConfig, onBack, reportCards, onSelec
   const loadedQueryRef = useRef<Record<string, string>>({});
 
   // Date
-  const [fromDate, setFromDate] = useState<Dayjs>(() => defaultDateRange(reportConfig, true).from);
-  const [toDate, setToDate] = useState<Dayjs>(() => defaultDateRange(reportConfig, true).to);
+  const [fromDate, setFromDate] = useState<Dayjs>(dayjs());
+  const [toDate, setToDate] = useState<Dayjs>(dayjs());
   const [dateFilterKey, setDateFilterKey] = useState(0);
-  // Set when the user picks dates, so only their own picks are remembered.
-  const datePickedByUser = useRef(false);
 
   // UI
   const [showPreview, setShowPreview] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
-  const [notification, setNotification] = useState<{ msg: string; type: 'success' | 'error' | 'info' } | null>(null);
-  const notificationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [notification, setNotification] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
   const [isHierarchySyncing, setIsHierarchySyncing] = useState(false);
   const downloadMenuRef = useRef<HTMLDivElement>(null);
   const salesApplyJustClicked = useRef(false);
@@ -206,6 +139,11 @@ export function MdmReportsNewFilter({ reportConfig, onBack, reportCards, onSelec
   // any report can opt in with monthLevelFilter.
   const useMonthPicker = Boolean(reportConfig.isGSTRReport || reportConfig.monthLevelFilter);
 
+  // Latest day a user may select: today minus dateOffsetDays (0/absent = today).
+  const latestSelectable = dayjs().subtract(
+    Math.max(0, Math.floor(reportConfig.dateOffsetDays ?? 0)), 'day'
+  );
+
   // Month-picker equivalent: this month minus monthOffsetCount (1 → last month).
   const latestSelectableMonth = dayjs().subtract(
     Math.max(0, Math.floor(reportConfig.monthOffsetCount ?? 0)), 'month'
@@ -261,24 +199,12 @@ export function MdmReportsNewFilter({ reportConfig, onBack, reportCards, onSelec
       setFromDate(latestMonth.startOf('month'));
       setToDate(latestMonth.endOf('month'));
     } else {
-      const range = defaultDateRange(reportConfig, true);
-      setFromDate(range.from);
-      setToDate(range.to);
+      const latest = dayjs().subtract(Math.max(0, Math.floor(reportConfig.dateOffsetDays ?? 0)), 'day');
+      setFromDate(latest);
+      setToDate(latest);
     }
-    datePickedByUser.current = false;
     setDateFilterKey(prev => prev + 1);
   }, [reportConfig]);
-
-  // Remember a range the user picked for the next report they open.
-  useEffect(() => {
-    if (!datePickedByUser.current || useMonthPicker) return;
-    saveLastDateRange(fromDate, toDate);
-  }, [fromDate, toDate, useMonthPicker]);
-
-  // Clear a pending message timer when the screen closes.
-  useEffect(() => () => {
-    if (notificationTimer.current) clearTimeout(notificationTimer.current);
-  }, []);
 
   // Close report dropdown on outside click
   useEffect(() => {
@@ -1074,11 +1000,8 @@ export function MdmReportsNewFilter({ reportConfig, onBack, reportCards, onSelec
     setShowPreview(false);
     setSearchTextMap({});
     setCustomFilterSelectionOrder([]);
-    // Reset goes back to the default range (last 7 days), not to the remembered one.
-    const range = defaultDateRange(reportConfig, false);
-    setFromDate(useMonthPicker ? latestSelectableMonth.startOf('month') : range.from);
-    setToDate(useMonthPicker ? latestSelectableMonth.endOf('month') : range.to);
-    datePickedByUser.current = false;
+    setFromDate(useMonthPicker ? latestSelectableMonth.startOf('month') : latestSelectable);
+    setToDate(useMonthPicker ? latestSelectableMonth.endOf('month') : latestSelectable);
     setDateFilterKey(prev => prev + 1);
     // Re-populate type/division options
     setOptionsMap(prev => ({
@@ -1087,36 +1010,15 @@ export function MdmReportsNewFilter({ reportConfig, onBack, reportCards, onSelec
     }));
   }
 
-  // A success message stays 6 seconds; an error, or the "preparing" message while a
-  // download runs, stays until it is replaced or closed. A new message cancels the
-  // previous one's timer, so an old timer can't clear a newer message.
-  function showNotif(msg: string, type: 'success' | 'error' | 'info') {
-    if (notificationTimer.current) {
-      clearTimeout(notificationTimer.current);
-      notificationTimer.current = null;
-    }
+  function showNotif(msg: string, type: 'success' | 'error') {
     setNotification({ msg, type });
-    if (type === 'success') {
-      notificationTimer.current = setTimeout(() => {
-        setNotification(null);
-        notificationTimer.current = null;
-      }, 6000);
-    }
-  }
-
-  function dismissNotif() {
-    if (notificationTimer.current) {
-      clearTimeout(notificationTimer.current);
-      notificationTimer.current = null;
-    }
-    setNotification(null);
+    setTimeout(() => setNotification(null), 4000);
   }
 
   // ── Download ───────────────────────────────────────────────────────────────
   async function handleDownload(format: string) {
     setDownloading(true);
     setDownloadMenuOpen(false);
-    showNotif('Preparing the report. It will download when ready.', 'info');
     try {
       // Build clean filters — only custom filter selections + distributor_code
       // Exclude all hierarchy-internal keys (levels, values, type, division)
@@ -1163,9 +1065,9 @@ export function MdmReportsNewFilter({ reportConfig, onBack, reportCards, onSelec
         geoDrillDownPath,
         distributorName,
       });
-      showNotif('Report downloaded.', 'success');
+      showNotif('Downloaded successfully!', 'success');
     } catch (err) {
-      showNotif(downloadErrorMessage(err), 'error');
+      showNotif(err instanceof Error ? err.message : 'Download failed', 'error');
     } finally {
       setDownloading(false);
     }
@@ -1222,17 +1124,7 @@ export function MdmReportsNewFilter({ reportConfig, onBack, reportCards, onSelec
 
   return (
     <div className="sc-report-page">
-      {notification && (
-        <div
-          className={`sc-notification ${notification.type}`}
-          role={notification.type === 'error' ? 'alert' : 'status'}
-        >
-          <span className="sc-notification-msg">{notification.msg}</span>
-          <button type="button" className="sc-notification-close" aria-label="Close message" onClick={dismissNotif}>
-            ×
-          </button>
-        </div>
-      )}
+      {notification && <div className={`sc-notification ${notification.type}`}>{notification.msg}</div>}
 
       {/* ── Row 1: Back + Title + Date picker ── */}
       <div className="sc-report-header">
@@ -1311,9 +1203,7 @@ export function MdmReportsNewFilter({ reportConfig, onBack, reportCards, onSelec
                   monthOffsetCount={reportConfig.monthOffsetCount} />
               ) : (
                 <NewDateFilter key={dateFilterKey} fromDate={fromDate} toDate={toDate}
-                  onFromChange={(d) => { datePickedByUser.current = true; setFromDate(d); }}
-                  onToChange={(d) => { datePickedByUser.current = true; setToDate(d); }}
-                  dateRangeAllowed={reportConfig.dateRangeAllowed}
+                  onFromChange={setFromDate} onToChange={setToDate} dateRangeAllowed={reportConfig.dateRangeAllowed}
                   dateOffsetDays={reportConfig.dateOffsetDays} />
               )}
             </div>
