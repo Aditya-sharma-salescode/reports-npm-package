@@ -377,6 +377,25 @@
 }
 .sc-notification.success { background: #00A392; }
 .sc-notification.error { background: #dc2626; }
+.sc-notification.info { background: #374151; }
+.sc-notification {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 420px;
+}
+.sc-notification-msg { flex: 1; line-height: 1.4; }
+.sc-notification-close {
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-size: 18px;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+  opacity: 0.8;
+}
+.sc-notification-close:hover { opacity: 1; }
 
 @keyframes sc-slide-in {
   from { transform: translateX(40px); opacity: 0; }
@@ -456,6 +475,17 @@
   padding: 16px;
 }
 
+.sc-datepicker-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.sc-datepicker-hint {
+  padding: 0 16px 12px;
+  font-size: 12px;
+  color: #6b7280;
+}
+
 /* Single calendar */
 .sc-calendar {
   width: 240px;
@@ -519,7 +549,7 @@
   cursor: not-allowed;
   pointer-events: none;
 }
-.sc-cal-day:not(.empty):not(.disabled):hover { background: #e8f5f2; }
+.sc-cal-day:not(.empty):not(.disabled):not(.selected-start):not(.selected-end):hover { background: #e8f5f2; }
 .sc-cal-day.today { font-weight: 700; }
 
 .sc-cal-day.selected-start,
