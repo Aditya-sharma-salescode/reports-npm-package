@@ -111,10 +111,14 @@ export function NewDateFilter({ fromDate, toDate, onFromChange, onToChange, date
   const [open, setOpen] = useState(false);
   const [activePreset, setActivePreset] = useState<string>('Custom Date Filter');
   const [hoverDate, setHoverDate] = useState<Date | null>(null);
-  const [leftYear, setLeftYear] = useState(fromDate.year());
-  const [leftMonth, setLeftMonth] = useState(fromDate.month());
+  // The right calendar shows the end date's month and the left one the month before,
+  // so a range that ends in the current month never shows the same month twice.
+  const [leftYear, setLeftYear] = useState(toDate.subtract(1, 'month').year());
+  const [leftMonth, setLeftMonth] = useState(toDate.subtract(1, 'month').month());
   const [rightYear, setRightYear] = useState(toDate.year());
   const [rightMonth, setRightMonth] = useState(toDate.month());
+  // True after the first click of a range: the next click on either calendar sets the end.
+  const [pickingEnd, setPickingEnd] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
 
   // dateRangeAllowed caps how wide a custom selection may be, measured from the
@@ -143,15 +147,41 @@ export function NewDateFilter({ fromDate, toDate, onFromChange, onToChange, date
     rightYear > lastSelectable.year() ||
     (rightYear === lastSelectable.year() && rightMonth >= lastSelectable.month());
 
+  function closePicker() {
+    setOpen(false);
+    setPickingEnd(false);
+    setHoverDate(null);
+  }
+
+  function openPicker() {
+    // Show the current range: its end month on the right, the month before on the left.
+    setLeftYear(toDate.subtract(1, 'month').year());
+    setLeftMonth(toDate.subtract(1, 'month').month());
+    setRightYear(toDate.year());
+    setRightMonth(toDate.month());
+    setPickingEnd(false);
+    setOpen(true);
+  }
+
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
-        setOpen(false);
+        closePicker();
       }
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
+
+  // Escape closes the picker, as it does any popup.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closePicker();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
 
   function prevMonth() {
     if (leftMonth === 0) { setLeftMonth(11); setLeftYear(y => y - 1); }
@@ -173,45 +203,41 @@ export function NewDateFilter({ fromDate, toDate, onFromChange, onToChange, date
     else setRightMonth(m => m + 1);
   }
 
-  function handleStartDayClick(date: Date) {
+  // One selection across both calendars: the first click sets the start, the second
+  // sets the end (an earlier day swaps the two) and closes the picker. A configured
+  // span cap limits the end; with a one-day cap a single click picks the day.
+  function handleDayClick(date: Date) {
     const d = dayjs(date);
     if (d.isAfter(lastSelectable, 'day')) return;
-    onFromChange(d.startOf('day'));
-
-    if (spanCap) {
-      // Moving the start can leave the end outside the allowed span — pull it in.
-      const cap = getMaxDateFromCustomRange(spanCap, d.toDate());
-      const capped = cap ? dayjs(cap) : null;
-      if (capped && (toDate.isAfter(capped, 'day') || d.isAfter(toDate, 'day'))) {
-        onToChange(capped.endOf('day'));
-      } else if (d.isAfter(toDate)) {
-        onToChange(d.endOf('day'));
-      }
-    } else if (d.isAfter(toDate)) {
-      onToChange(d.endOf('day'));
-    }
     setActivePreset('Custom Date Filter');
-  }
 
-  function handleEndDayClick(date: Date) {
-    const d = dayjs(date);
-    if (d.isAfter(lastSelectable, 'day')) return;
-    // With a span cap the end can't exceed start + cap, and never precedes start.
-    if (spanCap && maxToDate && d.isAfter(dayjs(maxToDate), 'day')) return;
-    onToChange(d.endOf('day'));
-    if (d.isBefore(fromDate)) {
+    if (isSingleDay) {
       onFromChange(d.startOf('day'));
+      onToChange(d.endOf('day'));
+      closePicker();
+      return;
     }
-    setActivePreset('Custom Date Filter');
-  }
 
-  // Single-day mode: one click pins both ends to the same day.
-  function handleSingleDayClick(date: Date) {
-    const d = dayjs(date);
-    if (d.isAfter(lastSelectable, 'day')) return;
-    onFromChange(d.startOf('day'));
-    onToChange(d.endOf('day'));
-    setActivePreset('Custom Date Filter');
+    if (!pickingEnd) {
+      onFromChange(d.startOf('day'));
+      onToChange(d.endOf('day'));
+      setPickingEnd(true);
+      return;
+    }
+
+    let start = fromDate;
+    let end = d;
+    if (d.isBefore(fromDate, 'day')) {
+      start = d;
+      end = fromDate;
+    }
+    if (spanCap) {
+      const cap = getMaxDateFromCustomRange(spanCap, start.toDate());
+      if (cap && end.isAfter(dayjs(cap), 'day')) end = dayjs(cap);
+    }
+    onFromChange(start.startOf('day'));
+    onToChange(end.endOf('day'));
+    closePicker();
   }
 
   function applyPreset(label: string, from: Dayjs, to: Dayjs) {
@@ -232,6 +258,14 @@ export function NewDateFilter({ fromDate, toDate, onFromChange, onToChange, date
     { label: 'Custom Date Filter', from: fromDate, to: toDate },
   ];
 
+  // While the end is being picked under a span cap, days past the cap (and before
+  // the start) are disabled so the user can see what is allowed.
+  const pickMin = pickingEnd && spanCap ? fromDate.toDate() : null;
+  const pickMax =
+    pickingEnd && maxToDate && dayjs(maxToDate).isBefore(lastSelectable, 'day')
+      ? maxToDate
+      : lastSelectable.toDate();
+
   const displayText = isSingleDay
     ? fromDate.format('DD MMM YYYY')
     : `${fromDate.format('DD MMM YYYY')} - ${toDate.format('DD MMM YYYY')}`;
@@ -240,7 +274,9 @@ export function NewDateFilter({ fromDate, toDate, onFromChange, onToChange, date
     <div className="sc-date-range-wrapper" ref={wrapperRef}>
       <button
         className={`sc-date-range-btn${open ? ' open' : ''}`}
-        onClick={() => setOpen(v => !v)}
+        onClick={() => (open ? closePicker() : openPicker())}
+        aria-haspopup="dialog"
+        aria-expanded={open}
       >
         <span className="sc-date-range-value">{displayText}</span>
       </button>
@@ -256,8 +292,10 @@ export function NewDateFilter({ fromDate, toDate, onFromChange, onToChange, date
                 onClick={() => {
                   if (p.label !== 'Custom Date Filter') {
                     applyPreset(p.label, p.from, p.to);
+                    closePicker();
                   } else {
                     applyPreset('Custom Date Filter', lastSelectable.startOf('day'), lastSelectable);
+                    setPickingEnd(false);
                   }
                 }}
               >
@@ -266,40 +304,42 @@ export function NewDateFilter({ fromDate, toDate, onFromChange, onToChange, date
             ))}
           </div>
 
-          <div className="sc-datepicker-calendars">
-            <Calendar
-              year={leftYear}
-              month={leftMonth}
-              startDate={fromDate.toDate()}
-              endDate={toDate.toDate()}
-              hoverDate={hoverDate}
-              onDayClick={isSingleDay ? handleSingleDayClick : handleStartDayClick}
-              onDayHover={setHoverDate}
-              onPrev={prevMonth}
-              onNext={nextMonth}
-              disableNext={disableLeftNext}
-              maxDate={lastSelectable.toDate()}
-            />
-            {!isSingleDay && (
+          <div className="sc-datepicker-body">
+            <div className="sc-datepicker-calendars">
               <Calendar
-                year={rightYear}
-                month={rightMonth}
+                year={leftYear}
+                month={leftMonth}
                 startDate={fromDate.toDate()}
-                endDate={toDate.toDate()}
+                endDate={pickingEnd ? null : toDate.toDate()}
                 hoverDate={hoverDate}
-                onDayClick={handleEndDayClick}
+                onDayClick={handleDayClick}
                 onDayHover={setHoverDate}
-                onPrev={prevRightMonth}
-                onNext={nextRightMonth}
-                disableNext={disableRightNext}
-                minDate={fromDate.toDate()}
-                maxDate={
-                  maxToDate && dayjs(maxToDate).isBefore(lastSelectable, 'day')
-                    ? maxToDate
-                    : lastSelectable.toDate()
-                }
+                onPrev={prevMonth}
+                onNext={nextMonth}
+                disableNext={disableLeftNext}
+                minDate={pickMin}
+                maxDate={pickMax}
               />
-            )}
+              {!isSingleDay && (
+                <Calendar
+                  year={rightYear}
+                  month={rightMonth}
+                  startDate={fromDate.toDate()}
+                  endDate={pickingEnd ? null : toDate.toDate()}
+                  hoverDate={hoverDate}
+                  onDayClick={handleDayClick}
+                  onDayHover={setHoverDate}
+                  onPrev={prevRightMonth}
+                  onNext={nextRightMonth}
+                  disableNext={disableRightNext}
+                  minDate={pickMin}
+                  maxDate={pickMax}
+                />
+              )}
+            </div>
+            <div className="sc-datepicker-hint">
+              {isSingleDay ? 'Pick a day' : pickingEnd ? 'Now pick the end date' : 'Pick the start date, then the end date'}
+            </div>
           </div>
         </div>
       )}
