@@ -44,17 +44,43 @@ export const ADMIN_REPORT_CONFIG = 'admin_report_configuration';
  * same tenant get different report sets out of the same marketplace response.
  * Distributor-tier sessions (DISTRIBUTOR, and SUPPLIER which is the same tier
  * under another name) read the distributor set; everything else, including a
- * session with no org type at all, reads the admin set.
+ * session with no org type at all, reads the admin set. A host can ask for the
+ * distributor set whatever the org type (see `getRequestedReportSet`).
  *
  * The mapping is an explicit allowlist rather than a key derived from the org
  * type, so a new or unexpected org type lands on the admin set instead of
  * silently requesting a bucket the marketplace has never heard of.
  */
-export function getReportConfigDomainType(orgType = getOrgType()): string {
-  const normalized = orgType.trim().toLowerCase();
-  return DISTRIBUTOR_ORG_TYPES.includes(normalized)
-    ? DISTRIBUTOR_REPORT_CONFIG
-    : ADMIN_REPORT_CONFIG;
+export function getReportConfigDomainType(
+  orgType = getOrgType(),
+  requestedSet = getRequestedReportSet(),
+): string {
+  if (requestedSet === DISTRIBUTOR_REPORT_SET) return DISTRIBUTOR_REPORT_CONFIG;
+  return isDistributorTier(orgType) ? DISTRIBUTOR_REPORT_CONFIG : ADMIN_REPORT_CONFIG;
+}
+
+function isDistributorTier(orgType: string): boolean {
+  return DISTRIBUTOR_ORG_TYPES.includes(orgType.trim().toLowerCase());
+}
+
+/** The only `reportSet` value a host may ask for; any other value is ignored. */
+const DISTRIBUTOR_REPORT_SET = 'distributor';
+
+/**
+ * The report set the embedding host asked for with `?reportSet=` on the portal URL.
+ *
+ * The DMS portal frames this app for an approver (an ASM, RSM or RCE: a MANAGER or
+ * SUPERVISOR session) and passes `reportSet=distributor` so the approver gets the
+ * reports its distributors get instead of the admin set. Those reports reach only
+ * the approver's own distributors when they also set `scopeToUserDistributors`;
+ * without it an `isDistributorView` report is scoped to the approver's login id,
+ * which matches no distributor, so it comes back empty rather than unscoped.
+ *
+ * The app has no router, so the frame URL keeps the parameter for the whole visit.
+ */
+function getRequestedReportSet(): string {
+  if (typeof window === 'undefined') return '';
+  return (new URLSearchParams(window.location.search).get('reportSet') ?? '').trim().toLowerCase();
 }
 
 /**
@@ -84,5 +110,13 @@ export async function fetchReportConfigs(): Promise<newReportConfig[]> {
 
   if (!configFeature?.domainValues?.length) return [];
 
-  return configFeature.domainValues as newReportConfig[];
+  const reports = configFeature.domainValues as newReportConfig[];
+  // A session outside the distributor tier reads the distributor set only when a host
+  // asked for it (an approver in DMS). It gets just the reports that scope it to its own
+  // distributors: a report without `scopeToUserDistributors` and without
+  // `isDistributorView` would show it every distributor's rows.
+  if (domainType === DISTRIBUTOR_REPORT_CONFIG && !isDistributorTier(getOrgType())) {
+    return reports.filter(r => r.scopeToUserDistributors === true);
+  }
+  return reports;
 }
