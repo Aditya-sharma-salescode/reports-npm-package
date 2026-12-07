@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type { Dayjs } from 'dayjs';
 import { fetchReportData, fetchColumnDefinitions, type ReportSearchParams } from '../services/reportsDataService';
-import { withDefaultDistributorScope } from '../utils/distributorScope';
+import { withDefaultDistributorScope, withUserNameScope } from '../utils/distributorScope';
 import { isMergedFilterForReport, getMergedFilterSources, isSingleSelectFilterForReport } from '../services/mdmCustomFiltersService';
 import { buildLocationFilters, buildUserFilters } from '../services/mdmReportsDownloadService';
 import { CompactCheckboxDropdown } from '../components/CompactCheckboxDropdown';
@@ -188,6 +188,9 @@ export function MdmReportsPreview({
         if (!hasDrillDownPaths) {
           await withDefaultDistributorScope(apiFilters, reportConfig);
         }
+        // Applied outside the drill-down guard: the user filter is independent
+        // of distributor scoping and belongs on every request.
+        withUserNameScope(apiFilters, reportConfig);
         const hasDistributorCodes = apiFilters.distributor_code?.length > 0;
 
         if (!reportConfig.disableValidation && !hasDrillDownPaths && !hasDistributorCodes) {

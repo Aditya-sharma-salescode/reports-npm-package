@@ -9,7 +9,7 @@ import { CompactCheckboxDropdown } from '../components/CompactCheckboxDropdown';
 import { useHierarchyLoaders } from '../hooks/useHierarchyLoaders';
 import { loadCustomFiltersForReport, isNewDistFilter } from '../services/mdmCustomFiltersService';
 import { fetchFilterValues, fetchLocationUsers, fetchChildrenUsers } from '../services/reportsDataService';
-import { defaultDistributorScope } from '../utils/distributorScope';
+import { defaultDistributorScope, withUserNameScope } from '../utils/distributorScope';
 import { fetchDistributorMeta, filterDistributorsBySelections, fetchNewDistributorOptions } from '../services/distributorMetaService';
 import { downloadReport, buildLocationFilters, buildUserFilters } from '../services/mdmReportsDownloadService';
 import { getMaxDateFromCustomRange, type newReportConfig } from '../types/mdmReportsUtils';
@@ -953,9 +953,13 @@ export function MdmReportsNewFilter({ reportConfig, onBack, reportCards, onSelec
         ? distributorCodes
         : await defaultDistributorScope(reportConfig);
 
-      const additionalFilters: Record<string, string[]> | undefined = scopedCodes.length > 0
-        ? { distributor_code: scopedCodes }
-        : undefined;
+      // distributor_code plus, when the report asks for it, the session's login
+      // id — the dropdowns must be scoped the same way the report itself is.
+      const scopeFilters: Record<string, string[]> = {};
+      if (scopedCodes.length > 0) scopeFilters.distributor_code = scopedCodes;
+      withUserNameScope(scopeFilters, reportConfig);
+      const additionalFilters: Record<string, string[]> | undefined =
+        Object.keys(scopeFilters).length > 0 ? scopeFilters : undefined;
 
       // Other selected custom filters constrain the values returned for `key`.
       const dependencyFilters = buildCustomFilterDependencies(key, overrideFilters);

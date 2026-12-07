@@ -14,7 +14,6 @@ function getCookie(name: string): string {
 export function syncAuthFromCookies(): void {
   const accountId = getCookie('ACCOUNT_ID');
   const authToken = getCookie('SALESHUB_TOKEN');
-  const loginId = getCookie('LOGIN_ID');
 
   if (accountId) {
     localStorage.setItem('accountId', accountId);
@@ -22,6 +21,12 @@ export function syncAuthFromCookies(): void {
   if (authToken) {
     localStorage.setItem('authToken', authToken);
   }
+
+  // Read the token only after it has been stored, so the claim fallback sees
+  // this visit's token rather than a stale one (or none at all).
+  // Fall back to the token's `username` claim so a host that publishes only
+  // SALESHUB_TOKEN still gets an authContext written.
+  const loginId = getCookie('LOGIN_ID') || getLoginIdFromToken();
   if (loginId) {
     // `authContext` is the shape the rest of the app reads (getAuthContext);
     // merge rather than replace so a host that wrote a richer context — with a
@@ -61,6 +66,20 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * The login id carried by the access token's `username` claim, or ''.
+ *
+ * Only a fallback: a host that publishes the session as cookies normally also
+ * sets LOGIN_ID, and a host app writes `authContext` directly. This covers the
+ * case where neither is present but SALESHUB_TOKEN is — without it `loginId`
+ * comes back empty and distributor scoping silently matches nothing.
+ */
+function getLoginIdFromToken(): string {
+  const claims = decodeJwtPayload(getAccessToken());
+  const username = claims?.username;
+  return typeof username === 'string' ? username.trim() : '';
 }
 
 /**
@@ -118,19 +137,23 @@ export function getParentTenantId(): string {
 }
 
 export function getAuthContext(): { loginId: string; email: string } {
+  // Sources in order: the host's own authContext, then the LOGIN_ID cookie for a
+  // host that publishes the session as cookies without writing this origin's
+  // localStorage, then the access token's `username` claim.
+  const tokenLoginId = getLoginIdFromToken();
   try {
     const raw = localStorage.getItem('authContext') || '{}';
     const ctx = JSON.parse(raw);
-    // The cookie is the fallback for a host that publishes the session as
-    // cookies without ever writing this origin's localStorage.
     const cookieLoginId = getCookie('LOGIN_ID').trim();
+    const loginId = ctx?.user?.loginId || cookieLoginId || tokenLoginId;
     return {
-      loginId: ctx?.user?.loginId || cookieLoginId,
-      email: ctx?.user?.email || cookieLoginId,
+      loginId,
+      email: ctx?.user?.email || cookieLoginId || tokenLoginId,
     };
   } catch {
     const cookieLoginId = getCookie('LOGIN_ID').trim();
-    return { loginId: cookieLoginId, email: cookieLoginId };
+    const loginId = cookieLoginId || tokenLoginId;
+    return { loginId, email: loginId };
   }
 }
 

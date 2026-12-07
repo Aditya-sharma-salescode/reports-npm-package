@@ -9,7 +9,7 @@ import {
 } from './reportsDataService';
 import { hostGet, hostPost, fetchAndDownloadReport } from './networkService';
 import { getAuthContext, getTenantId } from '../config/auth';
-import { defaultDistributorScope, isUserDistributorScoped } from '../utils/distributorScope';
+import { defaultDistributorScope, isUserDistributorScoped, withUserNameScope } from '../utils/distributorScope';
 import { applyCustomPayloadToMap, buildDownloadFilename } from '../types/mdmReportsUtils';
 import type { DownloadParams, DrillDownPathItem } from './types';
 
@@ -226,6 +226,10 @@ function buildFiltersMap(
 
   // Hardcoded values from config — injected regardless of exclusion rules
   applyCustomPayloadToMap(map, selectedReport.sendCustomPayload);
+
+  // The session's login id, when the report asks for it — applied here so every
+  // download branch (live, snapshot, PDF, GSTR, custom) carries it.
+  withUserNameScope(map, selectedReport);
 
   return map;
 }

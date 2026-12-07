@@ -112,6 +112,18 @@ export interface newReportConfig {
    * has a `distributor_code` filter field: the datastream rejects unknown keys.
    */
   scopeToUserDistributors?: boolean;
+  /**
+   * Sends the signed-in user's login id with every search, preview,
+   * filter-values and download request, the same way `distributor_code` is
+   * sent. Give the API field name the report expects, e.g. `"user_name"` or
+   * `"created_by"`; `true` uses `user_name`. Absent or false sends nothing.
+   *
+   * The login id is whatever the session resolves to — the host's authContext,
+   * the LOGIN_ID cookie, or the access token's `username` claim. Set it only on
+   * reports whose data has that filter field: the datastream rejects unknown
+   * keys.
+   */
+  sendUserName?: boolean | string;
   fullAllow?: boolean;
   /**
    * When true, `multiSheet: true` is sent in the download payload, asking the

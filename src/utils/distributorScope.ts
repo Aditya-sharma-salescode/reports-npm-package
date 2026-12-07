@@ -21,6 +21,48 @@ export interface DistributorScopeConfig {
   disableValidation?: boolean;
   /** Scopes a SUPERVISOR / MANAGER session to the distributors below it. */
   scopeToUserDistributors?: boolean;
+  /**
+   * Sends the session's login id as a filter on every search, preview,
+   * filter-value and download request. Set it to the API field name the report
+   * expects, e.g. "user_name" or "created_by"; `true` uses the default key
+   * below. Absent/false sends nothing.
+   */
+  sendUserName?: boolean | string;
+}
+
+/** Filter key used when `sendUserName: true` names no field of its own. */
+export const USER_NAME_FILTER_KEY = 'user_name';
+
+/**
+ * The filter key a report's `sendUserName` asks for, or '' when it is off.
+ * A string names the API field directly; `true` falls back to the default.
+ */
+export function userNameFilterKey(config: DistributorScopeConfig): string {
+  const value = config.sendUserName;
+  if (typeof value === 'string') return value.trim();
+  return value === true ? USER_NAME_FILTER_KEY : '';
+}
+
+/**
+ * Applies the session's login id to a filter map under the key the report's
+ * `sendUserName` asks for, leaving an explicit selection alone.
+ *
+ * Mutates and returns `filters`, matching {@link withDefaultDistributorScope},
+ * so every request path can apply it the same way while building its payload.
+ */
+export function withUserNameScope(
+  filters: Record<string, string[]>,
+  config: DistributorScopeConfig,
+): Record<string, string[]> {
+  const key = userNameFilterKey(config);
+  if (!key) return filters;
+
+  const existing = filters[key];
+  if (existing && existing.length > 0 && existing[0] !== '') return filters;
+
+  const loginId = (getAuthContext().loginId ?? '').trim();
+  if (loginId) filters[key] = [loginId];
+  return filters;
 }
 
 /**
