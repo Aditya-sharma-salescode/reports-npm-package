@@ -23,24 +23,21 @@ export interface DistributorScopeConfig {
   scopeToUserDistributors?: boolean;
   /**
    * Sends the session's login id as a filter on every search, preview,
-   * filter-value and download request. Set it to the API field name the report
-   * expects, e.g. "user_name" or "created_by"; `true` uses the default key
-   * below. Absent/false sends nothing.
+   * filter-value and download request. The value IS the API field name the id
+   * is sent under — e.g. "supervisor" sends `supervisor: ["<loginId>"]`.
+   * Absent or empty sends nothing.
+   *
+   * The field name doubles as the switch, so a report can never ask for the
+   * value without saying which key it belongs under.
    */
-  sendUserName?: boolean | string;
+  sendUserName?: string;
 }
-
-/** Filter key used when `sendUserName: true` names no field of its own. */
-export const USER_NAME_FILTER_KEY = 'user_name';
 
 /**
  * The filter key a report's `sendUserName` asks for, or '' when it is off.
- * A string names the API field directly; `true` falls back to the default.
  */
 export function userNameFilterKey(config: DistributorScopeConfig): string {
-  const value = config.sendUserName;
-  if (typeof value === 'string') return value.trim();
-  return value === true ? USER_NAME_FILTER_KEY : '';
+  return (config.sendUserName ?? '').trim();
 }
 
 /**
