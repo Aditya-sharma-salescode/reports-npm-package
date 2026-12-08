@@ -31,13 +31,25 @@ export interface DistributorScopeConfig {
    * value without saying which key it belongs under.
    */
   sendUserName?: string;
+  /**
+   * Session org types `sendUserName` applies to, e.g. ["SUPERVISOR"]; any other
+   * session (an admin) sends no login id. Absent or empty: every session sends it.
+   */
+  sendUserNameOrgTypes?: string[];
 }
 
 /**
- * The filter key a report's `sendUserName` asks for, or '' when it is off.
+ * The filter key a report's `sendUserName` asks for, or '' when it is off or
+ * the session's org type is not one of `sendUserNameOrgTypes`.
  */
 export function userNameFilterKey(config: DistributorScopeConfig): string {
-  return (config.sendUserName ?? '').trim();
+  const key = (config.sendUserName ?? '').trim();
+  if (!key) return '';
+  const orgTypes = (Array.isArray(config.sendUserNameOrgTypes) ? config.sendUserNameOrgTypes : [])
+    .filter((t): t is string => typeof t === 'string' && t.trim() !== '')
+    .map(t => t.trim().toLowerCase());
+  if (orgTypes.length === 0) return key;
+  return orgTypes.includes(getOrgType().trim().toLowerCase()) ? key : '';
 }
 
 /**

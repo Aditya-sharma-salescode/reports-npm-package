@@ -128,6 +128,14 @@ export interface newReportConfig {
    * keys.
    */
   sendUserName?: string;
+  /**
+   * Limits `sendUserName` to sessions of these org types (case ignored), e.g.
+   * `["SUPERVISOR"]`: a supervisor's requests carry its login id, an admin's
+   * (SYSTEM) carry none and see every row. Absent or empty keeps the old
+   * behaviour: every session sends it. The org type is the session's own
+   * (`getOrgType`: the token's `org_type` first).
+   */
+  sendUserNameOrgTypes?: string[];
   fullAllow?: boolean;
   /**
    * When true, `multiSheet: true` is sent in the download payload, asking the
