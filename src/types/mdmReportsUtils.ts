@@ -136,6 +136,16 @@ export interface newReportConfig {
    * (`getOrgType`: the token's `org_type` first).
    */
   sendUserNameOrgTypes?: string[];
+  /**
+   * Per-session overrides of this report's config, keyed by a session role
+   * (e.g. "TENANT_ADMIN") or org type ("SUPERVISOR", "SALESREP", "SYSTEM"…),
+   * case ignored; roles are tried before the org type and the first match wins.
+   * Each key an entry names replaces the base value whole — a list such as
+   * `columnsToHide` is replaced, not merged. A session that matches no key gets
+   * the report exactly as configured above.
+   *   e.g. { "SUPERVISOR": { "sendUserName": "supervisor", "columnsToHide": ["margin"] } }
+   */
+  orgTypeOverrides?: Record<string, Partial<Omit<newReportConfig, 'id' | 'reportName' | 'orgTypeOverrides'>>>;
   fullAllow?: boolean;
   /**
    * When true, `multiSheet: true` is sent in the download payload, asking the

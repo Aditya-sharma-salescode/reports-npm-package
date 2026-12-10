@@ -6,6 +6,7 @@ import { FeatureUsageReport } from './screens/FeatureUsageReport';
 import { fetchReportConfigs } from './services/configService';
 import { setDatastreamBaseUrl, setFeatureUsageReportBaseUrl, setHostBaseUrl, setReportBaseUrl } from './config/urls';
 import { setParentTenantId } from './config/auth';
+import { applyOrgTypeOverrides } from './utils/orgTypeOverrides';
 import type { newReportConfig } from './types/mdmReportsUtils';
 
 type Screen = 'tiles' | 'filter' | 'featureUsage';
@@ -145,12 +146,13 @@ export function ReportsApp({
       .finally(() => setLoading(false));
   }, [reportCardsProp, showFeatureUsageReport]);
 
-  function handleSelectReport(config: newReportConfig) {
-    if (config.id === FEATURE_USAGE_REPORT_ID) {
-      setSelectedReport(config);
+  function handleSelectReport(selected: newReportConfig) {
+    if (selected.id === FEATURE_USAGE_REPORT_ID) {
+      setSelectedReport(selected);
       setScreen('featureUsage');
       return;
     }
+    const config = applyOrgTypeOverrides(selected);
     setDatastreamBaseUrl(config.getAPI || datastreamBaseUrl || null);
     // Config-driven x-parent-tenant-id header for this report's requests.
     setParentTenantId(config.sendParentHeader ? config.parentHeaderValue : '');

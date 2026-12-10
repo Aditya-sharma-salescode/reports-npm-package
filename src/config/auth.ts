@@ -82,6 +82,12 @@ function getLoginIdFromToken(): string {
   return typeof username === 'string' ? username.trim() : '';
 }
 
+/** The access token's `roles` claim (e.g. ["TENANT_ADMIN"]), or [] when it has none. */
+export function getSessionRoles(): string[] {
+  const roles = decodeJwtPayload(getAccessToken())?.roles;
+  return Array.isArray(roles) ? roles.filter((r): r is string => typeof r === 'string' && r.trim() !== '') : [];
+}
+
 /**
  * The signed-in user's org type (e.g. "DISTRIBUTOR"), or '' when the session
  * has none. Checked in order of trustworthiness:
